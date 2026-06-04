@@ -1,7 +1,7 @@
 // Placeholder copy — edit heading / subline / chips freely.
 const HEADING = '你好，我是 Lulei。';
 const SUBLINE = '在这里记录我的经历、想法和正在成为的自己。';
-const CHIPS = ['Product-minded', 'Builder', 'Life Notes'];
+const CHIPS = ['Builder', 'Observer', 'Life Notes'];
 
 export default function Hero() {
   return (
@@ -10,7 +10,7 @@ export default function Hero() {
         MyMelody
       </p>
 
-      <h1 className="mt-6 text-3xl sm:text-4xl font-semibold tracking-tight text-foreground">
+      <h1 className="mt-6 text-3xl sm:text-4xl font-semibold tracking-normal text-foreground">
         {HEADING}
       </h1>
 
