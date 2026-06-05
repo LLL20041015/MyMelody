@@ -18,6 +18,10 @@ export interface ModuleMeta {
   color: string;
   softColor: string;
   textColor: string;
+  editorialTitle: string;
+  statement: string;
+  visualLabel: string;
+  metric: string;
 }
 
 export const MODULES: ModuleMeta[] = [
@@ -30,6 +34,10 @@ export const MODULES: ModuleMeta[] = [
     color: '#8aaa72',
     softColor: '#dce7d1',
     textColor: '#151711',
+    editorialTitle: 'Places I keep returning to',
+    statement: 'Cities, routes, rooms, and coordinates that keep shaping how I notice the world.',
+    visualLabel: 'Route memory',
+    metric: '03 coordinates',
   },
   {
     key: 'timeline',
@@ -40,6 +48,10 @@ export const MODULES: ModuleMeta[] = [
     color: '#e6c95f',
     softColor: '#f2e7bc',
     textColor: '#18150c',
+    editorialTitle: 'A chronology of becoming',
+    statement: 'Fragments arranged by time: what happened, what changed, and what stayed unresolved.',
+    visualLabel: 'Time slices',
+    metric: '04 eras',
   },
   {
     key: 'ideas',
@@ -50,6 +62,10 @@ export const MODULES: ModuleMeta[] = [
     color: '#d96668',
     softColor: '#f1c9c8',
     textColor: '#170f10',
+    editorialTitle: 'Unfinished thoughts in motion',
+    statement: 'Small judgments, hesitations, and flashes collected before they harden into opinions.',
+    visualLabel: 'Thinking field',
+    metric: 'Open notes',
   },
   {
     key: 'about',
@@ -60,6 +76,10 @@ export const MODULES: ModuleMeta[] = [
     color: '#86b7cf',
     softColor: '#d5e6ee',
     textColor: '#101619',
+    editorialTitle: 'A self portrait under revision',
+    statement: 'A concise profile of who I am, what I build, and the version of myself still forming.',
+    visualLabel: 'Self index',
+    metric: 'In progress',
   },
 ];
 
