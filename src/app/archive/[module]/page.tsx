@@ -1,14 +1,16 @@
 import { notFound } from 'next/navigation';
 import ArchiveHorizontalPage from '@/components/home/ArchiveHorizontalPage';
-import { getMilestones, getThoughts } from '@/lib/notion';
-import { MODULES, type ModuleKey } from '@/components/home/storeContent';
+import { getMilestones } from '@/lib/notion';
+import { type ModuleKey } from '@/components/home/storeContent';
 
 export const revalidate = 60;
 
-const MODULE_KEYS = MODULES.map((module) => module.key);
+// `ideas` (auth-gated) and `place` (under-development landing) have their own
+// dedicated routes, so the generic horizontal browser only serves these two.
+const GENERIC_KEYS: ModuleKey[] = ['timeline', 'about'];
 
 export function generateStaticParams() {
-  return MODULE_KEYS.map((module) => ({ module }));
+  return GENERIC_KEYS.map((module) => ({ module }));
 }
 
 export default async function ArchivePage({
@@ -18,17 +20,17 @@ export default async function ArchivePage({
 }) {
   const { module } = await params;
 
-  if (!MODULE_KEYS.includes(module as ModuleKey)) {
+  if (!GENERIC_KEYS.includes(module as ModuleKey)) {
     notFound();
   }
 
-  const [thoughts, milestones] = await Promise.all([getThoughts(), getMilestones()]);
+  const milestones = await getMilestones();
 
   return (
     <ArchiveHorizontalPage
       moduleKey={module as ModuleKey}
       milestones={milestones}
-      thoughts={thoughts}
+      thoughts={[]}
     />
   );
 }

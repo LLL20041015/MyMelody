@@ -6,7 +6,7 @@ interface TimelineProps {
 
 export default function Timeline({ items }: TimelineProps) {
   if (items.length === 0) {
-    return <p className="text-sm text-faint">时间线还在书写中。</p>;
+    return <p className="personal-copy text-sm text-faint">时间线还在书写中。</p>;
   }
 
   return (
@@ -18,26 +18,26 @@ export default function Timeline({ items }: TimelineProps) {
         >
           <span
             aria-hidden
-            className="absolute -left-[3px] top-1.5 h-1.5 w-1.5 rounded-full bg-accent"
+            className="absolute -left-[3px] top-1.5 h-1.5 w-1.5 bg-accent"
           />
 
-          <time className="font-mono text-xs tracking-wide text-faint">
+          <time className="personal-micro text-faint">
             {formatDate(item.date)}
           </time>
 
-          <h3 className="mt-1.5 text-base font-medium text-foreground">
+          <h3 className="personal-display-strong mt-1.5 text-base text-foreground">
             {item.title}
           </h3>
 
           {item.description && (
-            <p className="mt-2 text-sm leading-relaxed text-muted whitespace-pre-wrap">
+            <p className="personal-copy mt-2 whitespace-pre-wrap text-sm leading-relaxed text-muted">
               {item.description}
             </p>
           )}
 
           <div className="mt-3 flex flex-wrap items-center gap-3">
             {item.tag && (
-              <span className="rounded-full border border-line px-2 py-0.5 font-mono text-[11px] tracking-wide text-muted">
+              <span className="personal-micro border border-line px-2 py-0.5 text-muted">
                 {item.tag}
               </span>
             )}

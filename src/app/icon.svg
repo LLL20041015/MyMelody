@@ -1,0 +1,10 @@
+<svg width="64" height="64" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <rect width="64" height="64" rx="13" fill="#16171a"/>
+  <g stroke="#e8e9ea" stroke-width="4.5" stroke-linecap="butt" stroke-linejoin="miter" fill="none">
+    <!-- T: crossbar + long centre stem that descends past the foot -->
+    <path d="M15 14 H49" />
+    <path d="M33 14 V56" />
+    <!-- L: left stem rising a touch above the crossbar, into a foot -->
+    <path d="M21 8 V44 H47" />
+  </g>
+</svg>

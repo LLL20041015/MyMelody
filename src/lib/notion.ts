@@ -140,3 +140,142 @@ export async function getMilestones(): Promise<Milestone[]> {
     };
   });
 }
+
+// --- Mutations (write side; server-only, used by the ideas workbench) ---
+
+export interface MutationResult {
+  ok: boolean;
+  id?: string;
+  error?: string;
+}
+
+export interface ThoughtInput {
+  content: string;
+  // ISO `yyyy-mm-dd`.
+  date: string;
+  // A non-empty string sets 标签; an explicit empty string clears it; null leaves it.
+  tag: string | null;
+}
+
+/**
+ * Thin wrapper over the Notion REST API for non-query endpoints. Mirrors the
+ * read path: pulls the token from the env, never throws, returns `null` when it
+ * cannot make the request so callers can degrade to a calm error message.
+ */
+async function notionFetch(path: string, init: RequestInit): Promise<Response | null> {
+  const token = process.env.NOTION_TOKEN;
+  if (!token) {
+    console.error('Notion: missing NOTION_TOKEN; skipping mutation.');
+    return null;
+  }
+  try {
+    return await fetch(`https://api.notion.com/v1/${path}`, {
+      ...init,
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Notion-Version': '2022-06-28',
+        'Content-Type': 'application/json',
+        ...(init.headers ?? {}),
+      },
+    });
+  } catch (err) {
+    console.error('Notion: request failed.', err);
+    return null;
+  }
+}
+
+/**
+ * Detect whether 内容 is a `title` or a `rich_text` property so writes match the
+ * real schema instead of guessing. Falls back to `title` (the usual primary
+ * column) when the schema can't be read.
+ */
+async function contentPropertyType(databaseId: string): Promise<'title' | 'rich_text'> {
+  const res = await notionFetch(`databases/${databaseId}`, { method: 'GET' });
+  if (!res || !res.ok) return 'title';
+  try {
+    const data = (await res.json()) as {
+      properties?: Record<string, { type?: string }>;
+    };
+    return data.properties?.['内容']?.type === 'rich_text' ? 'rich_text' : 'title';
+  } catch {
+    return 'title';
+  }
+}
+
+function richText(value: string) {
+  return [{ type: 'text', text: { content: value } }];
+}
+
+function buildThoughtProperties(
+  contentType: 'title' | 'rich_text',
+  input: ThoughtInput
+): Record<string, unknown> {
+  const props: Record<string, unknown> = {
+    内容:
+      contentType === 'title'
+        ? { title: richText(input.content) }
+        : { rich_text: richText(input.content) },
+  };
+  if (input.date) props['时间'] = { date: { start: input.date } };
+  const tag = input.tag?.trim();
+  if (tag) props['标签'] = { select: { name: tag } };
+  else if (input.tag === '') props['标签'] = { select: null };
+  return props;
+}
+
+export async function createThought(input: ThoughtInput): Promise<MutationResult> {
+  const databaseId = process.env.NOTION_DATABASE_ID;
+  if (!databaseId) return { ok: false, error: 'missing-database' };
+  const content = input.content.trim();
+  if (!content) return { ok: false, error: 'empty-content' };
+
+  const contentType = await contentPropertyType(databaseId);
+  const res = await notionFetch('pages', {
+    method: 'POST',
+    body: JSON.stringify({
+      parent: { database_id: databaseId },
+      properties: buildThoughtProperties(contentType, { ...input, content }),
+    }),
+  });
+  if (!res) return { ok: false, error: 'network' };
+  if (!res.ok) {
+    console.error(`Notion create error ${res.status}: ${await res.text()}`);
+    return { ok: false, error: 'notion' };
+  }
+  const data = (await res.json()) as { id?: string };
+  return { ok: true, id: data.id };
+}
+
+export async function updateThought(id: string, input: ThoughtInput): Promise<MutationResult> {
+  const databaseId = process.env.NOTION_DATABASE_ID;
+  if (!databaseId) return { ok: false, error: 'missing-database' };
+  const content = input.content.trim();
+  if (!content) return { ok: false, error: 'empty-content' };
+
+  const contentType = await contentPropertyType(databaseId);
+  const res = await notionFetch(`pages/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify({
+      properties: buildThoughtProperties(contentType, { ...input, content }),
+    }),
+  });
+  if (!res) return { ok: false, error: 'network' };
+  if (!res.ok) {
+    console.error(`Notion update error ${res.status}: ${await res.text()}`);
+    return { ok: false, error: 'notion' };
+  }
+  return { ok: true, id };
+}
+
+export async function archiveThought(id: string): Promise<MutationResult> {
+  const res = await notionFetch(`pages/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ archived: true }),
+  });
+  if (!res) return { ok: false, error: 'network' };
+  if (!res.ok) {
+    console.error(`Notion archive error ${res.status}: ${await res.text()}`);
+    return { ok: false, error: 'notion' };
+  }
+  return { ok: true, id };
+}
