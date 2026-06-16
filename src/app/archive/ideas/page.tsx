@@ -1,6 +1,6 @@
 import IdeasArchive from '@/components/ideas/IdeasArchive';
 import IdeasGate from '@/components/ideas/IdeasGate';
-import { getTier, isAccessConfigured } from '@/lib/ideasAuth';
+import { getTier } from '@/lib/ideasAuth';
 import { getThoughts } from '@/lib/notion';
 
 // Reading the auth cookies makes this route dynamic; force it so the private
@@ -12,7 +12,7 @@ export default async function IdeasPage() {
 
   if (tier === 'none') {
     // Not authorized: render the gate only. No thoughts are fetched or exposed.
-    return <IdeasGate configured={isAccessConfigured()} />;
+    return <IdeasGate />;
   }
 
   const thoughts = await getThoughts();

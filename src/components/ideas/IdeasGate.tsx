@@ -8,7 +8,7 @@ import { initialActionState } from '@/app/archive/ideas/types';
 // Quiet unlock screen for 书寓. The access password opens read-only mode; when
 // it is right the server action sets the cookie and revalidates, so the page
 // re-renders straight into the workbench — no client-side redirect needed.
-export default function IdeasGate({ configured }: { configured: boolean }) {
+export default function IdeasGate() {
   const [state, formAction, pending] = useActionState(loginAction, initialActionState);
 
   return (
@@ -77,13 +77,7 @@ export default function IdeasGate({ configured }: { configured: boolean }) {
             <span id="gate-error" className="text-[#9a4f47]">
               {state.error}
             </span>
-          ) : !configured ? (
-            <span className="text-foreground/40">
-              还没有设置访问密码 · 在环境变量里配置 IDEAS_PASSWORD
-            </span>
-          ) : (
-            ''
-          )}
+          ) : null}
         </p>
 
         <p className="personal-copy mt-7 border-t border-foreground/12 pt-6 text-sm leading-relaxed text-foreground/45">
