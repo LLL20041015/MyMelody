@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useRef } from 'react';
+import { type CSSProperties, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Milestone, Thought } from '@/lib/notion';
 import { buildAboutPanels, getPanelRevealState, type ArchivePanel } from './archivePanels';
 import { ABOUT_PROFILE, MODULES, PLACES, type ModuleKey } from './storeContent';
@@ -10,6 +10,23 @@ import { usePrefersReducedMotion } from './useScrollProgress';
 
 // Accumulated backward over-scroll (px) at the first panel needed to leave.
 const BACK_THRESHOLD = 460;
+
+// Mobile collapses the desktop horizontal scroll-jack into a native vertical
+// stack (see comment on the render branch). One responsive title size serves
+// every panel kind there: it never overflows the full-width column and never
+// clips descenders.
+const MOBILE_TITLE_STYLE: CSSProperties = {
+  fontSize: 'clamp(2.6rem, 11vw, 3.6rem)',
+  lineHeight: 1.05,
+  letterSpacing: '-0.02em',
+  maxWidth: '13ch',
+  textWrap: 'balance',
+  paddingBottom: '0.12em',
+  opacity: 1,
+  transformOrigin: 'left center',
+};
+
+const useIsoLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 
 interface ArchiveHorizontalPageProps {
   moduleKey: ModuleKey;
@@ -104,6 +121,7 @@ export default function ArchiveHorizontalPage({
   const ebRefs = useRef<(HTMLParagraphElement | null)[]>([]);
   const tiRefs = useRef<(HTMLHeadingElement | null)[]>([]);
   const boRefs = useRef<(HTMLParagraphElement | null)[]>([]);
+  const secRefs = useRef<(HTMLElement | null)[]>([]);
 
   const touchYRef = useRef(0);
   const progressRef = useRef(0);
@@ -111,6 +129,10 @@ export default function ArchiveHorizontalPage({
   const frameRef = useRef(0);
   const backRef = useRef(0);
   const navigatingRef = useRef(false);
+
+  // Decided before paint (useLayoutEffect) so the correct layout is committed
+  // before the mount fade reveals it — no flash of the desktop track on phones.
+  const [isMobile, setIsMobile] = useState(false);
 
   const moduleMeta = MODULES.find((item) => item.key === moduleKey) ?? MODULES[0];
   const panels = buildPanels(moduleKey, milestones, thoughts);
@@ -123,7 +145,18 @@ export default function ArchiveHorizontalPage({
   const trackStep = panelWidth + panelGap;
   const trackWidth = panelCount * panelWidth + Math.max(panelCount - 1, 0) * panelGap + edgePadding * 2;
 
+  useIsoLayoutEffect(() => {
+    const mq = window.matchMedia('(max-width: 767px)');
+    const update = () => setIsMobile(mq.matches);
+    update();
+    mq.addEventListener('change', update);
+    return () => mq.removeEventListener('change', update);
+  }, []);
+
+  // Desktop pins the page (scroll drives the horizontal track). Mobile scrolls
+  // natively, so it must NOT lock body overflow.
   useEffect(() => {
+    if (isMobile) return;
     const originalBodyOverflow = document.body.style.overflow;
     const originalHtmlOverflow = document.documentElement.style.overflow;
     document.body.style.overflow = 'hidden';
@@ -132,7 +165,7 @@ export default function ArchiveHorizontalPage({
       document.body.style.overflow = originalBodyOverflow;
       document.documentElement.style.overflow = originalHtmlOverflow;
     };
-  }, []);
+  }, [isMobile]);
 
   // Fade the detail in on mount so the home module-expand hands off seamlessly.
   useEffect(() => {
@@ -144,7 +177,42 @@ export default function ArchiveHorizontalPage({
     return () => cancelAnimationFrame(r);
   }, []);
 
+  // Mobile: lightweight scroll-reveal for each vertical section. The content
+  // elements are already visible (opacity set in markup); only the section
+  // wrapper fades/rises in. Collapses to instant under reduced motion.
   useEffect(() => {
+    if (!isMobile) return;
+    const els = secRefs.current.filter(Boolean) as HTMLElement[];
+    if (reduced) {
+      els.forEach((e) => {
+        e.style.opacity = '1';
+        e.style.transform = 'none';
+      });
+      return;
+    }
+    els.forEach((e) => {
+      e.style.opacity = '0';
+      e.style.transform = 'translateY(18px)';
+      e.style.transition = 'opacity var(--dur-mid) var(--ease), transform var(--dur-mid) var(--ease)';
+    });
+    const io = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (!entry.isIntersecting) return;
+          const t = entry.target as HTMLElement;
+          t.style.opacity = '1';
+          t.style.transform = 'none';
+          io.unobserve(t);
+        });
+      },
+      { threshold: 0.12, rootMargin: '0px 0px -8% 0px' },
+    );
+    els.forEach((e) => io.observe(e));
+    return () => io.disconnect();
+  }, [isMobile, reduced, panelCount]);
+
+  useEffect(() => {
+    if (isMobile) return;
     // Paint all scroll-driven styles straight to the DOM with no per-frame setState.
     const paint = (p: number) => {
       if (trackRef.current) {
@@ -285,12 +353,251 @@ export default function ArchiveHorizontalPage({
       window.removeEventListener('touchstart', onTouchStart);
       window.removeEventListener('touchmove', onTouchMove);
     };
-  }, [panelCount, maxIndex, trackStep, reduced, router]);
+  }, [isMobile, panelCount, maxIndex, trackStep, reduced, router]);
+
+  // Shared panel content for both layouts. The only mobile differences: titles
+  // use one responsive size, the eyebrow/title/body start visible (no scroll-
+  // jack paint loop reveals them), and the footer meta is in normal flow.
+  const ebStyle: CSSProperties = { opacity: isMobile ? 1 : 0 };
+  const titleProps = (kind: ArchivePanel['kind']) => {
+    if (isMobile) {
+      return { className: 'poster mt-6 text-foreground', style: MOBILE_TITLE_STYLE };
+    }
+    if (kind === 'ledger') {
+      return {
+        className: 'poster mt-6 text-foreground',
+        style: {
+          opacity: 0,
+          transformOrigin: 'left center',
+          fontSize: 'clamp(2.5rem, 5.2vw, 5rem)',
+          lineHeight: 1.06,
+          letterSpacing: '-0.02em',
+          maxWidth: '14ch',
+          textWrap: 'balance',
+          paddingBottom: '0.14em',
+        } as CSSProperties,
+      };
+    }
+    if (kind === 'profile') {
+      return {
+        className: 'poster mt-6 max-w-[8ch] text-[4.9rem] leading-[0.82] text-foreground sm:text-[7.2rem] lg:text-[9rem]',
+        style: { opacity: 0, transformOrigin: 'left center' } as CSSProperties,
+      };
+    }
+    if (kind === 'proof') {
+      return {
+        className: 'poster mt-6 max-w-[10ch] text-[4.5rem] leading-[0.84] text-foreground sm:text-[6.4rem] lg:text-[8rem]',
+        style: { opacity: 0, transformOrigin: 'left center' } as CSSProperties,
+      };
+    }
+    return {
+      className: 'poster mt-6 max-w-[12ch] text-[4.9rem] leading-[0.82] text-foreground sm:text-[7.2rem] lg:text-[9rem]',
+      style: { opacity: 0, transformOrigin: 'left center' } as CSSProperties,
+    };
+  };
+
+  const renderInner = (panel: ArchivePanel, index: number) => (
+    <>
+      <div
+        ref={(el) => {
+          numRefs.current[index] = el;
+        }}
+        className="pointer-events-none absolute -right-[7vw] top-[18vh] font-mono text-[6rem] font-bold uppercase leading-none tracking-normal text-foreground sm:text-[9rem]"
+        style={{ opacity: 0.04 }}
+      >
+        {String(index + 1).padStart(2, '0')}
+      </div>
+
+      {panel.kind === 'profile' ? (
+        <div className="relative z-10 grid w-full gap-8 lg:grid-cols-[0.9fr_0.72fr] lg:items-end">
+          <div>
+            <p
+              ref={(el) => {
+                ebRefs.current[index] = el;
+              }}
+              className="personal-micro text-foreground"
+              style={ebStyle}
+            >
+              {panel.eyebrow}
+            </p>
+            <h1
+              ref={(el) => {
+                tiRefs.current[index] = el;
+              }}
+              {...titleProps(panel.kind)}
+            >
+              {panel.title}
+            </h1>
+            <p
+              ref={(el) => {
+                boRefs.current[index] = el;
+              }}
+              className="personal-copy mt-8 max-w-[38rem] border-l border-foreground/18 pl-6 text-lg leading-[1.7] text-foreground/64 sm:text-[1.32rem]"
+              style={ebStyle}
+            >
+              {panel.body}
+            </p>
+          </div>
+
+          <div className="grid gap-3 border border-foreground/14 bg-paper-soft/70 p-4 backdrop-blur-sm sm:p-5">
+            {panel.rows?.map((row) => (
+              <div
+                key={row.label}
+                className="grid gap-2 border-b border-foreground/10 py-3 last:border-b-0 sm:grid-cols-[6.5rem_1fr]"
+              >
+                <span className="personal-micro text-foreground/46">{row.label}</span>
+                <span>
+                  <strong className="personal-copy block text-base font-semibold leading-snug text-foreground sm:text-lg">
+                    {row.value}
+                  </strong>
+                  <span className="personal-copy mt-1 block text-sm leading-relaxed text-foreground/54">
+                    {row.note}
+                  </span>
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : panel.kind === 'ledger' ? (
+        <div className="relative z-10 grid w-full gap-8 lg:grid-cols-[0.74fr_0.86fr] lg:items-center">
+          <div>
+            <p
+              ref={(el) => {
+                ebRefs.current[index] = el;
+              }}
+              className="personal-micro text-foreground"
+              style={ebStyle}
+            >
+              {panel.eyebrow}
+            </p>
+            <h1
+              ref={(el) => {
+                tiRefs.current[index] = el;
+              }}
+              {...titleProps(panel.kind)}
+            >
+              {panel.title}
+            </h1>
+          </div>
+
+          <div
+            ref={(el) => {
+              boRefs.current[index] = el;
+            }}
+            className="personal-copy border-l border-foreground/18 pl-6"
+            style={ebStyle}
+          >
+            <p className="max-w-[36rem] text-base leading-[1.65] text-foreground/66 sm:text-[1.18rem]">
+              {panel.body}
+            </p>
+            <div className="mt-6 hidden gap-3 sm:grid sm:grid-cols-3">
+              {panel.bullets?.map((bullet) => (
+                <div key={bullet} className="bg-paper-soft/80 p-3 lg:p-4">
+                  <span className="personal-micro text-foreground/38">Prompt</span>
+                  <span className="mt-3 block text-sm leading-relaxed text-foreground/64">
+                    {bullet}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      ) : panel.kind === 'proof' ? (
+        <div className="relative z-10 grid w-full gap-8 lg:grid-cols-[0.7fr_0.9fr] lg:items-end">
+          <div>
+            <p
+              ref={(el) => {
+                ebRefs.current[index] = el;
+              }}
+              className="personal-micro text-foreground"
+              style={ebStyle}
+            >
+              {panel.eyebrow}
+            </p>
+            <h1
+              ref={(el) => {
+                tiRefs.current[index] = el;
+              }}
+              {...titleProps(panel.kind)}
+            >
+              {panel.title}
+            </h1>
+            <p
+              ref={(el) => {
+                boRefs.current[index] = el;
+              }}
+              className="personal-copy mt-8 max-w-[37rem] border-l border-foreground/18 pl-6 text-lg leading-[1.7] text-foreground/64 sm:text-[1.28rem]"
+              style={ebStyle}
+            >
+              {panel.body}
+            </p>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-3">
+            {panel.rows?.map((row) => (
+              <div key={row.label} className="min-h-48 bg-foreground p-5 text-background">
+                <span className="personal-micro text-background/54">{row.label}</span>
+                <strong className="poster mt-8 block text-[2.4rem] leading-[0.9] text-background">
+                  {row.value}
+                </strong>
+                <p className="personal-copy mt-5 text-sm leading-relaxed text-background/62">
+                  {row.note}
+                </p>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : (
+        <div className="relative z-10 w-full">
+          <p
+            ref={(el) => {
+              ebRefs.current[index] = el;
+            }}
+            className="personal-micro text-foreground"
+            style={ebStyle}
+          >
+            {panel.eyebrow}
+          </p>
+          <h1
+            ref={(el) => {
+              tiRefs.current[index] = el;
+            }}
+            {...titleProps(panel.kind)}
+          >
+            {panel.title}
+          </h1>
+          <p
+            ref={(el) => {
+              boRefs.current[index] = el;
+            }}
+            className="personal-copy mt-8 max-w-[40rem] border-l border-foreground/18 pl-6 text-lg leading-[1.7] text-foreground/64 sm:text-[1.4rem]"
+            style={ebStyle}
+          >
+            {panel.body}
+          </p>
+        </div>
+      )}
+
+      <div
+        className={
+          isMobile
+            ? 'personal-micro mt-12 flex items-center gap-5 text-foreground/42'
+            : 'personal-micro absolute bottom-[15vh] left-0 flex items-center gap-5 text-foreground/42'
+        }
+      >
+        <span>{moduleMeta.visualLabel}</span>
+        <span className="h-px w-16 bg-foreground/18" />
+        <span>
+          {String(index + 1).padStart(2, '0')} / {String(panelCount).padStart(2, '0')}
+        </span>
+      </div>
+    </>
+  );
 
   return (
     <main
       ref={mainRef}
-      className="h-[100dvh] overflow-hidden"
+      className={isMobile ? 'min-h-[100dvh]' : 'h-[100dvh] overflow-hidden'}
       style={{
         backgroundColor: 'var(--background)',
         color: 'var(--foreground)',
@@ -298,258 +605,74 @@ export default function ArchiveHorizontalPage({
         transition: 'opacity 360ms ease, transform 240ms var(--ease)',
       }}
     >
-      <div className="personal-surface relative h-[100dvh] overflow-hidden">
-        <header className="personal-micro absolute right-5 top-6 z-30 sm:right-9 sm:top-8">
-          <Link
-            href="/"
-            scroll={false}
-            onClick={() => {
-              try {
-                sessionStorage.setItem('returnTo', 'modules');
-              } catch {}
-            }}
-            className="border border-foreground/20 bg-background/46 px-4 py-2 backdrop-blur-md transition hover:bg-foreground hover:text-background active:translate-y-px"
-          >
-            Back
-          </Link>
-        </header>
-
-        <div
-          ref={hintRef}
-          className="personal-micro pointer-events-none absolute inset-x-0 top-7 z-20 flex justify-center text-foreground sm:top-8"
-          style={{ opacity: 0 }}
-        >
-          <span className="border border-foreground/18 bg-background/55 px-4 py-2 backdrop-blur-md">
-            继续滑动 · 返回首页
-          </span>
-        </div>
-
-        <div
-          ref={trackRef}
-          className="absolute inset-y-0 left-0 flex items-stretch will-change-transform"
-          style={{
-            gap: `${panelGap}vw`,
-            paddingLeft: `${edgePadding}vw`,
-            paddingRight: `${edgePadding}vw`,
-            width: `${trackWidth}vw`,
+      <header
+        className={`personal-micro ${isMobile ? 'fixed' : 'absolute'} right-5 top-6 z-30 sm:right-9 sm:top-8`}
+      >
+        <Link
+          href="/"
+          scroll={false}
+          onClick={() => {
+            try {
+              sessionStorage.setItem('returnTo', 'modules');
+            } catch {}
           }}
+          className="border border-foreground/20 bg-background/46 px-4 py-2 backdrop-blur-md transition hover:bg-foreground hover:text-background active:translate-y-px"
         >
+          Back
+        </Link>
+      </header>
+
+      {isMobile ? (
+        // Mobile: native vertical scroll of full-width sections. No scroll-jack
+        // (so touch sensitivity is the OS default) and natural section heights
+        // (so nothing clips). Desktop branch below is unchanged.
+        <div className="personal-surface relative">
           {panels.map((panel, index) => (
-            <article
+            <section
               key={`${panel.title}-${index}`}
-              className="relative flex h-[100dvh] shrink-0 items-center overflow-visible"
-              style={{ width: `${panelWidth}vw` }}
+              ref={(el) => {
+                secRefs.current[index] = el;
+              }}
+              className="relative w-full overflow-hidden px-6 py-16 first:pt-24"
             >
-              <div
-                ref={(el) => {
-                  numRefs.current[index] = el;
-                }}
-                className="pointer-events-none absolute -right-[7vw] top-[18vh] font-mono text-[9rem] font-bold uppercase leading-none tracking-normal text-foreground"
-                style={{ opacity: 0.04 }}
-              >
-                {String(index + 1).padStart(2, '0')}
-              </div>
-
-              {panel.kind === 'profile' ? (
-                <div className="relative z-10 grid w-full gap-8 lg:grid-cols-[0.9fr_0.72fr] lg:items-end">
-                  <div>
-                    <p
-                      ref={(el) => {
-                        ebRefs.current[index] = el;
-                      }}
-                      className="personal-micro text-foreground"
-                      style={{ opacity: 0 }}
-                    >
-                      {panel.eyebrow}
-                    </p>
-                    <h1
-                      ref={(el) => {
-                        tiRefs.current[index] = el;
-                      }}
-                      className="poster mt-6 max-w-[8ch] text-[4.9rem] leading-[0.82] text-foreground sm:text-[7.2rem] lg:text-[9rem]"
-                      style={{ opacity: 0, transformOrigin: 'left center' }}
-                    >
-                      {panel.title}
-                    </h1>
-                    <p
-                      ref={(el) => {
-                        boRefs.current[index] = el;
-                      }}
-                      className="personal-copy mt-8 max-w-[38rem] border-l border-foreground/18 pl-6 text-lg leading-[1.7] text-foreground/64 sm:text-[1.32rem]"
-                      style={{ opacity: 0 }}
-                    >
-                      {panel.body}
-                    </p>
-                  </div>
-
-                  <div className="grid gap-3 border border-foreground/14 bg-paper-soft/70 p-4 backdrop-blur-sm sm:p-5">
-                    {panel.rows?.map((row) => (
-                      <div
-                        key={row.label}
-                        className="grid gap-2 border-b border-foreground/10 py-3 last:border-b-0 sm:grid-cols-[6.5rem_1fr]"
-                      >
-                        <span className="personal-micro text-foreground/46">{row.label}</span>
-                        <span>
-                          <strong className="personal-copy block text-base font-semibold leading-snug text-foreground sm:text-lg">
-                            {row.value}
-                          </strong>
-                          <span className="personal-copy mt-1 block text-sm leading-relaxed text-foreground/54">
-                            {row.note}
-                          </span>
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              ) : panel.kind === 'ledger' ? (
-                <div className="relative z-10 grid w-full gap-8 lg:grid-cols-[0.74fr_0.86fr] lg:items-center">
-                  <div>
-                    <p
-                      ref={(el) => {
-                        ebRefs.current[index] = el;
-                      }}
-                      className="personal-micro text-foreground"
-                      style={{ opacity: 0 }}
-                    >
-                      {panel.eyebrow}
-                    </p>
-                    <h1
-                      ref={(el) => {
-                        tiRefs.current[index] = el;
-                      }}
-                      className="poster mt-6 text-foreground"
-                      style={{
-                        opacity: 0,
-                        transformOrigin: 'left center',
-                        // Fluid size so long English ("Computer Science & …") and
-                        // full-width CJK ("竞技 · AI · 企业") both wrap inside the
-                        // column instead of overflowing. ch under-measures CJK, so
-                        // cap width modestly and let it ragged-wrap.
-                        fontSize: 'clamp(2.5rem, 5.2vw, 5rem)',
-                        // ≥1.0 leading + bottom reserve = no descender clipping
-                        // (Beijing's j/g) and no line collisions when it wraps.
-                        lineHeight: 1.06,
-                        letterSpacing: '-0.02em',
-                        maxWidth: '14ch',
-                        textWrap: 'balance',
-                        paddingBottom: '0.14em',
-                      }}
-                    >
-                      {panel.title}
-                    </h1>
-                  </div>
-
-                  <div
-                    ref={(el) => {
-                      boRefs.current[index] = el;
-                    }}
-                    className="personal-copy border-l border-foreground/18 pl-6"
-                    style={{ opacity: 0 }}
-                  >
-                    <p className="max-w-[36rem] text-base leading-[1.65] text-foreground/66 sm:text-[1.18rem]">
-                      {panel.body}
-                    </p>
-                    <div className="mt-6 hidden gap-3 sm:grid sm:grid-cols-3">
-                      {panel.bullets?.map((bullet) => (
-                        <div key={bullet} className="bg-paper-soft/80 p-3 lg:p-4">
-                          <span className="personal-micro text-foreground/38">Prompt</span>
-                          <span className="mt-3 block text-sm leading-relaxed text-foreground/64">
-                            {bullet}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              ) : panel.kind === 'proof' ? (
-                <div className="relative z-10 grid w-full gap-8 lg:grid-cols-[0.7fr_0.9fr] lg:items-end">
-                  <div>
-                    <p
-                      ref={(el) => {
-                        ebRefs.current[index] = el;
-                      }}
-                      className="personal-micro text-foreground"
-                      style={{ opacity: 0 }}
-                    >
-                      {panel.eyebrow}
-                    </p>
-                    <h1
-                      ref={(el) => {
-                        tiRefs.current[index] = el;
-                      }}
-                      className="poster mt-6 max-w-[10ch] text-[4.5rem] leading-[0.84] text-foreground sm:text-[6.4rem] lg:text-[8rem]"
-                      style={{ opacity: 0, transformOrigin: 'left center' }}
-                    >
-                      {panel.title}
-                    </h1>
-                    <p
-                      ref={(el) => {
-                        boRefs.current[index] = el;
-                      }}
-                      className="personal-copy mt-8 max-w-[37rem] border-l border-foreground/18 pl-6 text-lg leading-[1.7] text-foreground/64 sm:text-[1.28rem]"
-                      style={{ opacity: 0 }}
-                    >
-                      {panel.body}
-                    </p>
-                  </div>
-
-                  <div className="grid gap-4 sm:grid-cols-3">
-                    {panel.rows?.map((row) => (
-                      <div key={row.label} className="min-h-48 bg-foreground p-5 text-background">
-                        <span className="personal-micro text-background/54">{row.label}</span>
-                        <strong className="poster mt-8 block text-[2.4rem] leading-[0.9] text-background">
-                          {row.value}
-                        </strong>
-                        <p className="personal-copy mt-5 text-sm leading-relaxed text-background/62">
-                          {row.note}
-                        </p>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              ) : (
-                <div className="relative z-10 w-full">
-                  <p
-                    ref={(el) => {
-                      ebRefs.current[index] = el;
-                    }}
-                    className="personal-micro text-foreground"
-                    style={{ opacity: 0 }}
-                  >
-                    {panel.eyebrow}
-                  </p>
-                  <h1
-                    ref={(el) => {
-                      tiRefs.current[index] = el;
-                    }}
-                    className="poster mt-6 max-w-[12ch] text-[4.9rem] leading-[0.82] text-foreground sm:text-[7.2rem] lg:text-[9rem]"
-                    style={{ opacity: 0, transformOrigin: 'left center' }}
-                  >
-                    {panel.title}
-                  </h1>
-                  <p
-                    ref={(el) => {
-                      boRefs.current[index] = el;
-                    }}
-                    className="personal-copy mt-8 max-w-[40rem] border-l border-foreground/18 pl-6 text-lg leading-[1.7] text-foreground/64 sm:text-[1.4rem]"
-                    style={{ opacity: 0 }}
-                  >
-                    {panel.body}
-                  </p>
-                </div>
-              )}
-
-              <div className="personal-micro absolute bottom-[15vh] left-0 flex items-center gap-5 text-foreground/42">
-                <span>{moduleMeta.visualLabel}</span>
-                <span className="h-px w-16 bg-foreground/18" />
-                <span>
-                  {String(index + 1).padStart(2, '0')} / {String(panelCount).padStart(2, '0')}
-                </span>
-              </div>
-            </article>
+              {renderInner(panel, index)}
+            </section>
           ))}
         </div>
-      </div>
+      ) : (
+        <div className="personal-surface relative h-[100dvh] overflow-hidden">
+          <div
+            ref={hintRef}
+            className="personal-micro pointer-events-none absolute inset-x-0 top-7 z-20 flex justify-center text-foreground sm:top-8"
+            style={{ opacity: 0 }}
+          >
+            <span className="border border-foreground/18 bg-background/55 px-4 py-2 backdrop-blur-md">
+              继续滑动 · 返回首页
+            </span>
+          </div>
+
+          <div
+            ref={trackRef}
+            className="absolute inset-y-0 left-0 flex items-stretch will-change-transform"
+            style={{
+              gap: `${panelGap}vw`,
+              paddingLeft: `${edgePadding}vw`,
+              paddingRight: `${edgePadding}vw`,
+              width: `${trackWidth}vw`,
+            }}
+          >
+            {panels.map((panel, index) => (
+              <article
+                key={`${panel.title}-${index}`}
+                className="relative flex h-[100dvh] shrink-0 items-center overflow-visible"
+                style={{ width: `${panelWidth}vw` }}
+              >
+                {renderInner(panel, index)}
+              </article>
+            ))}
+          </div>
+        </div>
+      )}
     </main>
   );
 }
